@@ -4,6 +4,7 @@ import copy
 import json
 import logging
 import re
+import time
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -363,6 +364,7 @@ def run_simulation(
                 return sim
             _run_round(storage, sim, chat, max_parallel_agents)
             rounds_run += 1
+            time.sleep(60)
         _set_status(storage, sim, "COMPLETED")
     except KeyboardInterrupt:
         _set_status(storage, sim, "PAUSED")
