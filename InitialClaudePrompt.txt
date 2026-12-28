@@ -1,0 +1,198 @@
+# Project: Python Multi-Agent Simulation Engine
+
+Build a simple, extensible Python-based multi-agent simulation engine powered by a local Ollama Qwen qwen3.8:27b.
+
+## 1. Core objective
+
+The application allows me to define scenarios and agents through JSON configuration files.
+
+When started, it loads a scenario and creates a simulation in which multiple agents can communicate, collaborate, debate, make decisions and respond to changing events.
+
+Example scenario: Ten survivors stranded on a remote island after a plane crash. They need to survive and find a way back to civilization.
+
+The engine must be generic. Do not hardcode any scenario-specific logic.
+
+## 2. Technology constraints
+
+- Python only.
+- SQLite for persistence.
+- Connects to local Ollama qwen3.8:27b LLM through httpx.
+- No CLI menu.
+- No OpenAI, FastAPI, Flask, React, frontend or web server.
+- No Docker, Redis, PostgreSQL or external infrastructure.
+- No LangChain, LangGraph, CrewAI, AutoGen or other agent frameworks.
+- Keep dependencies and abstractions to a minimum.
+
+## 3. Project structure
+
+Create the following structure:
+
+- main.py: Application entry point.
+- simulator.py: Simulation orchestration.
+- agent.py: Agent representation and behavior.
+- llm.py: LLM API integration.
+- storage.py: Centralized SQLite persistence.
+- event_manager.py: Event management.
+
+Configuration directories:
+
+- config/settings.json
+- config/scenarios/
+- config/agents/
+- config/events/
+
+Database:
+
+- data/simulator.db
+
+## 4. Configuration management
+
+Scenarios, agents and reusable event definitions must be configurable through JSON files.
+
+A scenario should define:
+- Scenario name and description.
+- Background and initial conditions.
+- Objectives.
+- Rules and constraints.
+- Initial world state.
+- Participating agents.
+- Simulation settings.
+
+An agent definition should support:
+- Name and role.
+- Personality.
+- Expertise and knowledge.
+- Individual goals.
+- Behavioral instructions.
+- LLM configuration.
+
+The same agent definition can be reused in different simulations.
+
+## 5. Persistence and simulation lifecycle
+
+SQLite is the source of truth once a simulation has been created.
+
+When loading a scenario:
+
+1. Generate a unique simulation ID.
+2. Save a complete snapshot of the scenario configuration.
+3. Save complete snapshots of all participating agent configurations.
+4. Initialize the simulation's runtime state.
+
+Important:
+- Configuration snapshots must remain immutable.
+- Runtime state must be stored separately from original configuration.
+- Changing JSON files must not affect existing simulations.
+- Multiple independent simulations must be supported.
+
+Persist:
+- Simulation status and current round.
+- Scenario snapshot.
+- Agent snapshots and runtime states.
+- Agent messages and communication history.
+- Events and their statuses.
+- Shared world state.
+- Checkpoints and execution progress.
+
+Support simulation statuses:
+CREATED, RUNNING, PAUSED, COMPLETED, FAILED.
+
+When resuming a simulation, load everything from SQLite using its simulation ID. Original JSON files must not be required.
+
+Prevent completed agent turns and actions from being executed again after recovery.
+
+## 6. SQLite concurrency
+
+Multiple agents may execute in parallel.
+
+However:
+- Agents must never write directly to SQLite.
+- All database access must go through storage.py.
+- Centralize and coordinate database writes.
+- Use SQLite WAL mode.
+- Configure a reasonable busy timeout.
+- Use transactions for related changes.
+- Avoid holding database transactions open while waiting for LLM responses.
+
+## 7. Agent execution
+
+The engine should eventually support:
+- Multiple agents executing in parallel.
+- Agent-to-agent communication.
+- Group discussions.
+- Debates and challenges.
+- Shared objectives.
+- Individual objectives.
+- Task delegation.
+- Different agent strategies.
+
+The simulation engine, not individual agents, controls execution and updates shared world state.
+
+Agents propose messages, decisions and actions. The simulation engine validates and applies accepted actions.
+
+## 8. Event system
+
+Implement a generic event system.
+
+Events can be:
+- Defined in JSON files.
+- Injected during a running simulation.
+- Scheduled for a future round.
+- Targeted at all agents or selected agents.
+
+Each event should support:
+- ID and name.
+- Type.
+- Description.
+- Severity or priority.
+- Target agents.
+- Trigger condition or scheduled round.
+- Execution status.
+
+Examples:
+- A powerful storm approaches.
+- A sea monster is spotted near the island.
+- An abandoned ship is discovered.
+- Food supplies are contaminated.
+- An agent is injured.
+
+Events should introduce new circumstances. Agents independently decide how to respond.
+
+## 9. LLM integration
+
+Use an httpx to connect to my local Ollama qwen3.8:27b .
+
+Make these settings configurable:
+- API base URL.
+- API key.
+- Model name.
+- Temperature.
+- Maximum output tokens.
+- Request timeout.
+
+Allow per-agent model configuration overrides.
+I will introduce other model to different agents later.
+
+## 10. Implementation approach
+
+Do not attempt to implement everything at once.
+
+Work incrementally, starting with:
+
+Milestone 1:
+- Project structure.
+- JSON configuration loading and validation.
+- SQLite initialization and schema.
+- Scenario and agent configuration snapshots.
+- Simulation creation and loading.
+- Basic logging.
+
+Do not implement multi-agent execution yet.
+
+After completing Milestone 1:
+- Run the application and verify it works.
+- Add basic tests.
+- Explain the implementation and database schema.
+- Identify any design issues before proceeding.
+
+Keep the code simple, readable and easy to extend. Avoid unnecessary abstractions and premature optimization.
