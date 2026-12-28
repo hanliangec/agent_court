@@ -1,0 +1,6 @@
+{
+  "name": "Contaminated food",
+  "type": "crisis",
+  "description": "Part of the food supply is contaminated. It is not clear which part.",
+  "severity": "high"
+}

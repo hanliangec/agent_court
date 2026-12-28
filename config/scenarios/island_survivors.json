@@ -1,0 +1,93 @@
+{
+  "name": "Island Survivors",
+  "description": "Ten survivors of a plane crash must stay alive and find a way back to civilization.",
+  "background": "A passenger plane broke up near a remote, uncharted island. Ten people reached the beach. The radio went silent before the crash, so rescuers may be searching in the wrong place.",
+  "initial_conditions": [
+    "It is the morning after the crash.",
+    "Part of the fuselage lies in shallow water off the beach.",
+    "Nobody has explored beyond the beach."
+  ],
+  "objectives": [
+    "Keep all ten survivors alive.",
+    "Find a way back to civilization."
+  ],
+  "rules": [
+    "Only use resources that are listed in the world state or found during the simulation.",
+    "A plan takes effect only when the simulation engine accepts it.",
+    "Nobody knows what another person is thinking unless they say it."
+  ],
+  "world_state": {
+    "day": 1,
+    "location": "beach",
+    "weather": "clear",
+    "water_litres": 40,
+    "food_days": 4,
+    "shelter": "none",
+    "signal_fire": false,
+    "salvage": [
+      "seat cushions",
+      "life vests",
+      "first aid kit",
+      "metal panels",
+      "wiring"
+    ],
+    "explored_areas": [
+      "beach"
+    ]
+  },
+  "agents": [
+    "maria_santos",
+    "james_carter",
+    "aiko_tanaka",
+    "samuel_okafor",
+    "elena_petrova",
+    "daniel_reyes",
+    "priya_nair",
+    "tom_bennett",
+    "grace_kim",
+    "lucas_moreau"
+  ],
+  "events": [
+    {
+      "event": "storm",
+      "trigger": {
+        "round": 3
+      }
+    },
+    {
+      "event": "agent_injury",
+      "targets": [
+        "lucas_moreau"
+      ],
+      "trigger": {
+        "round": 4
+      }
+    },
+    {
+      "event": "sea_monster",
+      "trigger": {
+        "round": 5
+      }
+    },
+    {
+      "event": "food_contamination",
+      "trigger": {
+        "condition": {
+          "field": "food_days",
+          "op": "<=",
+          "value": 2
+        }
+      }
+    },
+    {
+      "event": "abandoned_ship",
+      "trigger": {
+        "round": 7
+      }
+    }
+  ],
+  "settings": {
+    "max_rounds": 10,
+    "steps_per_round": 2
+  }
+}

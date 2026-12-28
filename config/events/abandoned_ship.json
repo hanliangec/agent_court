@@ -1,0 +1,6 @@
+{
+  "name": "Abandoned ship",
+  "type": "discovery",
+  "description": "An abandoned ship is discovered. Its condition and contents are unknown.",
+  "severity": "medium"
+}

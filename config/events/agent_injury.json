@@ -1,0 +1,6 @@
+{
+  "name": "Serious injury",
+  "type": "injury",
+  "description": "You have a deep leg wound and cannot walk without help.",
+  "severity": "high"
+}

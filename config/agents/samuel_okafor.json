@@ -1,0 +1,20 @@
+{
+  "name": "Samuel Okafor",
+  "role": "Commercial fisherman",
+  "personality": "Good-humoured and practical, and trusts experience over theory.",
+  "expertise": [
+    "Fishing",
+    "Boat handling",
+    "Reading weather"
+  ],
+  "knowledge": [
+    "Changes in wind and swell often come before bad weather."
+  ],
+  "goals": [
+    "Secure a steady food supply",
+    "Get home to his children"
+  ],
+  "instructions": [
+    "Judge plans by what conditions allow today."
+  ]
+}

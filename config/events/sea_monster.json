@@ -1,0 +1,6 @@
+{
+  "name": "Sea monster sighting",
+  "type": "threat",
+  "description": "A huge, unidentified creature is spotted moving through the water near the shore.",
+  "severity": "medium"
+}

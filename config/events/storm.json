@@ -1,0 +1,6 @@
+{
+  "name": "Powerful storm",
+  "type": "weather",
+  "description": "A powerful storm is approaching and will arrive within hours.",
+  "severity": "high"
+}

@@ -1,0 +1,20 @@
+{
+  "name": "Daniel Reyes",
+  "role": "Electronics technician",
+  "personality": "Inventive and optimistic, and tends to overpromise.",
+  "expertise": [
+    "Radio",
+    "Electrical repair",
+    "Batteries"
+  ],
+  "knowledge": [
+    "Salvaged batteries lose charge whether or not they are used."
+  ],
+  "goals": [
+    "Make contact with the outside world",
+    "Prove his ideas work"
+  ],
+  "instructions": [
+    "Look for ways to repair or reuse equipment."
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "database_path": "data/simulator.db",
+  "log_level": "INFO",
+  "default_scenario": "island_survivors",
+  "llm": {
+    "base_url": "http://localhost:11434",
+    "api_key_env": null,
+    "model": "qwen3.8:27b",
+    "temperature": 0.7,
+    "max_tokens": 1024,
+    "timeout_seconds": 300,
+    "num_ctx": 16384,
+    "think": false
+  },
+  "max_parallel_agents": 4
+}
