@@ -47,7 +47,10 @@ def due_events(events: list[dict], round_number: int, world_state: dict) -> list
 def _is_due(trigger: dict, round_number: int, world_state: dict) -> bool:
     if "round" in trigger:
         return trigger["round"] <= round_number
-    condition = trigger["condition"]
+    return condition_holds(trigger["condition"], world_state)
+
+
+def condition_holds(condition: dict, world_state: dict) -> bool:
     try:
         parent, key = find_field(world_state, condition["field"])
         return CONDITION_OPS[condition["op"]](parent[key], condition["value"])

@@ -16,6 +16,7 @@ from event_manager import (
     CONDITION_OPS,
     SEVERITIES,
     build_event,
+    condition_holds,
     due_events,
     event_text,
     find_field,
@@ -40,6 +41,9 @@ LLM_FIELDS = {
 LLM_OPTIONAL = {"api_key_env": (str, type(None)), "num_ctx": int, "think": bool}
 
 REPLY_ATTEMPTS = 3
+
+# What field_rules can allow. An "increment" action is an increase or a decrease.
+RULE_OPS = ("set", "increase", "decrease", "append", "remove")
 
 
 class ConfigError(Exception):
@@ -221,17 +225,82 @@ def _load_event(config_dir: Path, entry: dict, agent_ids: list[str]) -> dict:
     if "round" in trigger:
         _require(trigger["round"] >= 1, f"{where}: round must be 1 or more")
     else:
-        condition = trigger["condition"]
-        _require(
-            condition.keys() == {"field", "op", "value"},
-            f"{where}: condition needs field, op and value",
-        )
-        _require(_has_type(condition["field"], str), f"{where}: condition field must be text")
-        _require(
-            condition["op"] in CONDITION_OPS,
-            f"{where}: condition op must be one of {' '.join(CONDITION_OPS)}",
-        )
+        _check_condition(trigger["condition"], where)
     return event
+
+
+def _check_condition(condition: dict, where: str) -> None:
+    _require(
+        condition.keys() == {"field", "op", "value"},
+        f"{where}: condition needs field, op and value",
+    )
+    _require(_has_type(condition["field"], str), f"{where}: condition field must be text")
+    _require(
+        condition["op"] in CONDITION_OPS,
+        f"{where}: condition op must be one of {' '.join(CONDITION_OPS)}",
+    )
+
+
+def _for_agent(field: str, agent_id: str) -> str:
+    return field.replace("{agent}", agent_id)
+
+
+def _check_field(world_state: dict, field: str, agent_ids: list[str], where: str) -> None:
+    """The field must exist from the start, for every agent if it contains {agent}."""
+    for agent_id in agent_ids:
+        try:
+            find_field(world_state, _for_agent(field, agent_id))
+        except ValueError as error:
+            raise ConfigError(f"{where}: {error}") from None
+
+
+def _check_elimination(scenario: dict, path: Path) -> None:
+    agent_ids, world_state = scenario["agents"], scenario["world_state"]
+    left = scenario["settings"].get("end_when_agents_left")
+    if "elimination" not in scenario:
+        _require(left is None, f"{path}: end_when_agents_left needs an elimination")
+        return
+    where = f"{path}: elimination"
+    elimination = scenario["elimination"]
+    _check(elimination, where, {"condition": dict}, {"announcement": str})
+    condition = elimination["condition"]
+    _check_condition(condition, where)
+    _require("{agent}" in condition["field"], f"{where}: condition field must contain {{agent}}")
+    _check_field(world_state, condition["field"], agent_ids, where)
+    for agent_id in agent_ids:
+        _require(
+            not _is_out(scenario, world_state, agent_id), f"{where}: {agent_id} is out from the start"
+        )
+    _require(
+        left is None or 0 <= left < len(agent_ids),
+        f"{path}: end_when_agents_left must be at least 0 and below the number of agents",
+    )
+
+
+def _check_field_rules(scenario: dict, path: Path) -> None:
+    for rule in scenario.get("field_rules", []):
+        where = f"{path}: field_rules"
+        _check(
+            rule, where, {"field": str},
+            {"owner_ops": list, "other_ops": list, "min": NUMBER, "max": NUMBER,
+             "max_change": NUMBER},
+        )
+        where += f" {rule['field']}"
+        _require(len(rule) > 1, f"{where}: the rule does not limit anything")
+        for ops in (rule.get("owner_ops", []), rule.get("other_ops", [])):
+            _require(
+                all(op in RULE_OPS for op in ops), f"{where}: ops must be among {', '.join(RULE_OPS)}"
+            )
+        _require(
+            "owner_ops" not in rule or "{agent}" in rule["field"],
+            f"{where}: owner_ops needs a field with {{agent}}",
+        )
+        _require(
+            rule.get("min", 0) <= rule.get("max", rule.get("min", 0)),
+            f"{where}: min must not be above max",
+        )
+        _require(rule.get("max_change", 1) > 0, f"{where}: max_change must be above 0")
+        _check_field(scenario["world_state"], rule["field"], scenario["agents"], where)
 
 
 def load_scenario(
@@ -253,9 +322,13 @@ def load_scenario(
             "agents": TEXT_LIST,
             "settings": dict,
         },
-        {"initial_conditions": TEXT_LIST, "rules": TEXT_LIST, "events": [dict]},
+        {"initial_conditions": TEXT_LIST, "rules": TEXT_LIST, "events": [dict],
+         "elimination": dict, "field_rules": [dict]},
     )
-    _check(scenario["settings"], f"{path}: settings", {"max_rounds": int}, {"steps_per_round": int})
+    _check(
+        scenario["settings"], f"{path}: settings", {"max_rounds": int},
+        {"steps_per_round": int, "end_when_agents_left": int},
+    )
     _require(scenario["settings"]["max_rounds"] >= 1, f"{path}: max_rounds must be 1 or more")
     _require(
         scenario["settings"].get("steps_per_round", 1) >= 1,
@@ -265,6 +338,8 @@ def load_scenario(
     agent_ids = scenario["agents"]
     _require(bool(agent_ids), f"{path}: needs at least one agent")
     _require(len(set(agent_ids)) == len(agent_ids), f"{path}: an agent is listed twice")
+    _check_elimination(scenario, path)
+    _check_field_rules(scenario, path)
     agents = {agent_id: _load_agent(config_dir, agent_id, llm_defaults) for agent_id in agent_ids}
 
     events = [_load_event(config_dir, entry, agent_ids) for entry in scenario.get("events", [])]
@@ -313,6 +388,7 @@ def inject_event(
     A running simulation picks it up when it starts its next round.
     """
     sim = load_simulation(storage, simulation_id)
+    _require(not _is_over(sim), "this simulation has already ended")
     next_round = sim.current_round + 1
     max_rounds = sim.scenario["settings"]["max_rounds"]
     _require(next_round <= max_rounds, "this simulation has no rounds left for a new event")
@@ -345,7 +421,7 @@ def run_simulation(
     max_parallel_agents: int = 4,
     stop_after: int | None = None,
 ) -> Simulation:
-    """Run until the last round, or pause after stop_after rounds.
+    """Run until the last round or until few enough agents are left, or pause after stop_after rounds.
 
     Continues exactly where the database says the simulation stopped.
     """
@@ -358,7 +434,7 @@ def run_simulation(
     rounds_run = 0
     _set_status(storage, sim, "RUNNING")
     try:
-        while not (sim.round_done and sim.current_round >= max_rounds):
+        while not (sim.round_done and (sim.current_round >= max_rounds or _is_over(sim))):
             if rounds_run == stop_after:
                 _set_status(storage, sim, "PAUSED")
                 return sim
@@ -366,6 +442,9 @@ def run_simulation(
             rounds_run += 1
             time.sleep(60)
         _set_status(storage, sim, "COMPLETED")
+        if "elimination" in sim.scenario:
+            left = [agent.name for agent in sim.agents if not agent.eliminated]
+            log.info("Still in at the end: %s", ", ".join(left) or "nobody")
     except KeyboardInterrupt:
         _set_status(storage, sim, "PAUSED")
     except Exception as error:
@@ -385,10 +464,15 @@ def _run_round(storage: Storage, sim: Simulation, chat: Callable, max_parallel: 
         _start_round(storage, sim)
     else:
         log.info("--- Continuing round %d ---", sim.current_round)
-    for step in range(sim.scenario["settings"].get("steps_per_round", 1)):
+    # When resuming, the steps before the last one with turns are completely finished.
+    first_step = max((turn["step"] for turn in sim.turns), default=0)
+    for step in range(first_step, sim.scenario["settings"].get("steps_per_round", 1)):
         _summarize_histories(storage, sim, step, chat, max_parallel)
         _collect_proposals(storage, sim, step, chat, max_parallel)
         _apply_proposals(storage, sim, step)
+        _eliminate_agents(storage, sim)
+        if _is_over(sim):
+            break
     storage.save_checkpoint(
         sim.id,
         sim.current_round,
@@ -399,6 +483,42 @@ def _run_round(storage: Storage, sim: Simulation, chat: Callable, max_parallel: 
         },
     )
     sim.round_done = True
+
+
+def _is_out(scenario: dict, world_state: dict, agent_id: str) -> bool:
+    condition = scenario["elimination"]["condition"]
+    field = _for_agent(condition["field"], agent_id)
+    return condition_holds({**condition, "field": field}, world_state)
+
+
+def _is_over(sim: Simulation) -> bool:
+    left = sum(not agent.eliminated for agent in sim.agents)
+    return left <= sim.scenario["settings"].get("end_when_agents_left", 0)
+
+
+def _eliminate_agents(storage: Storage, sim: Simulation) -> None:
+    """Take out, for good, the agents that meet the scenario's elimination condition.
+
+    This happens after a whole step, because everyone acts at the same moment: agents
+    can still act in the step in which they are eliminated.
+    """
+    if "elimination" not in sim.scenario:
+        return
+    out = [
+        agent for agent in sim.agents
+        if not agent.eliminated and _is_out(sim.scenario, sim.world_state, agent.id)
+    ]
+    if not out:
+        return
+    text = sim.scenario["elimination"].get("announcement", "{name} is eliminated.")
+    messages = [
+        _message(sim.current_round, None, "all", text.replace("{name}", agent.name)) for agent in out
+    ]
+    states = {agent.id: {**agent.state, "eliminated": sim.current_round} for agent in out}
+    storage.eliminate(sim.id, states, messages)
+    for agent in out:
+        agent.state = states[agent.id]
+    _add_messages(sim, messages)
 
 
 def _start_round(storage: Storage, sim: Simulation) -> None:
@@ -431,7 +551,7 @@ def _summarize_histories(
     with ThreadPoolExecutor(max_parallel) as pool:
         futures = {}
         for agent in sim.agents:
-            if agent.id in answered:
+            if agent.id in answered or agent.eliminated:
                 continue
             lines = agent.lines_to_summarize(
                 sim.scenario, sim.world_state, sim.agents, sim.messages, sim.current_round, step
@@ -483,13 +603,13 @@ def _collect_proposals(
     Worker threads only talk to the LLM; this thread does all the saving.
     """
     answered = {turn["agent_id"] for turn in sim.turns if turn["step"] == step}
-    agent_ids = [agent.id for agent in sim.agents]
+    agent_ids = [agent.id for agent in sim.agents if not agent.eliminated]
     schema = reply_schema(agent_ids)
     failure = None
     with ThreadPoolExecutor(max_parallel) as pool:
         futures = {}
         for agent in sim.agents:
-            if agent.id not in answered:
+            if agent.id not in answered and not agent.eliminated:
                 prompt = agent.build_prompt(
                     sim.scenario, sim.world_state, sim.agents, sim.messages, sim.current_round, step
                 )
@@ -536,8 +656,9 @@ def _ask(agent: Agent, prompt: list[dict], schema: dict, agent_ids: list[str], c
 def _apply_proposals(storage: Storage, sim: Simulation, step: int) -> None:
     """Apply one turn at a time. The first agent rotates, so nobody is always first."""
     turns = {turn["agent_id"]: turn for turn in sim.turns if turn["step"] == step}
-    start = (sim.current_round + step) % len(sim.agents)
-    for agent in sim.agents[start:] + sim.agents[:start]:
+    acting = [agent for agent in sim.agents if agent.id in turns]
+    start = (sim.current_round + step) % len(acting)
+    for agent in acting[start:] + acting[:start]:
         turn = turns[agent.id]
         if turn["status"] == "APPLIED":
             continue
@@ -548,9 +669,10 @@ def _apply_proposals(storage: Storage, sim: Simulation, step: int) -> None:
         ]
         world_state = copy.deepcopy(sim.world_state)
         results = []
+        rules = _rules_for(sim, agent.id)
         for action in proposal["actions"]:
             try:
-                change = apply_action(world_state, action)
+                change = apply_action(world_state, action, rules)
                 results.append({"accepted": True, "change": change})
                 text, recipients = f"{agent.name}: {action['description']} ({change})", "all"
             except ValueError as error:
@@ -585,24 +707,47 @@ def _add_messages(sim: Simulation, messages: list[dict]) -> None:
         )
 
 
-def apply_action(world_state: dict, action: dict) -> str:
-    """Change world_state in place and describe the change. Raises ValueError to reject."""
+def _rules_for(sim: Simulation, agent_id: str) -> dict[str, dict]:
+    """The scenario's limits per field, as they apply to this agent."""
+    rules = {}
+    for rule in sim.scenario.get("field_rules", []):
+        for owner in sim.agents:
+            mine = "{agent}" in rule["field"] and owner.id == agent_id
+            ops = rule.get("owner_ops" if mine else "other_ops", RULE_OPS)
+            rules[_for_agent(rule["field"], owner.id)] = {**rule, "ops": ops}
+    return rules
+
+
+def apply_action(world_state: dict, action: dict, rules: dict[str, dict] | None = None) -> str:
+    """Change world_state in place and describe the change. Raises ValueError to reject.
+
+    Rules limit some fields. Numbers beyond a rule's limits are cut down, not rejected.
+    """
     op, field, value = action["op"], action["field"], action["value"]
+    rule = (rules or {}).get(field, {})
     parent, key = find_field(world_state, field)
     old = parent[key]
     is_number = isinstance(value, NUMBER) and not isinstance(value, bool)
     old_is_number = isinstance(old, NUMBER) and not isinstance(old, bool)
+
+    rule_op = op
+    if op == "increment":
+        rule_op = "decrease" if is_number and value < 0 else "increase"
+    if rule_op not in rule.get("ops", RULE_OPS):
+        raise ValueError(f"you may not {rule_op} {field}")
 
     if op == "set":
         if isinstance(old, (dict, list)):
             raise ValueError(f"{field} cannot be replaced as a whole")
         if old is not None and type(old) is not type(value) and not (is_number and old_is_number):
             raise ValueError(f"{field} needs the same type of value as {old!r}")
-        new = value
+        new = _limit(rule, old, value) if is_number and old_is_number else value
     elif op == "increment":
         if not (is_number and old_is_number):
             raise ValueError(f"{field} and the value must both be numbers")
-        new = round(old + value, 6)
+        new = _limit(rule, old, round(old + value, 6))
+        if value and new == old:
+            raise ValueError(f"{field} is already at its limit of {old}")
         if old >= 0 > new:
             raise ValueError(f"not enough {field}: only {old} left")
     else:
@@ -619,3 +764,13 @@ def apply_action(world_state: dict, action: dict) -> str:
         return f"{field}: removed {value}"
     parent[key] = new
     return f"{field}: {old} -> {new}"
+
+
+def _limit(rule: dict, old, new):
+    if "max_change" in rule:
+        new = min(max(new, old - rule["max_change"]), old + rule["max_change"])
+    if "min" in rule:
+        new = max(new, rule["min"])
+    if "max" in rule:
+        new = min(new, rule["max"])
+    return new

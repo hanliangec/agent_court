@@ -36,20 +36,25 @@ def current_step(sim: dict) -> int:
     """The first step of the current round that is not completely applied."""
     steps = sim["scenario"]["settings"].get("steps_per_round", 1)
     for step in range(steps):
-        applied = [t for t in sim["turns"] if t["step"] == step and t["status"] == "APPLIED"]
-        if len(applied) < len(sim["agents"]):
+        applied = {
+            t["agent_id"] for t in sim["turns"] if t["step"] == step and t["status"] == "APPLIED"
+        }
+        if any(a["id"] not in applied and "eliminated" not in a["state"] for a in sim["agents"]):
             return step
     return steps - 1
 
 
 def agent_progress(sim: dict) -> dict[str, str]:
     """What each agent is doing in the current step."""
+    out = {agent["id"]: "out" for agent in sim["agents"] if "eliminated" in agent["state"]}
     if sim["round_done"]:
-        return {agent["id"]: "" for agent in sim["agents"]}
+        return {agent["id"]: "" for agent in sim["agents"]} | out
     step = current_step(sim)
     turns = {turn["agent_id"]: turn["status"] for turn in sim["turns"] if turn["step"] == step}
     labels = {"PROPOSED": "answered", "APPLIED": "done"}
-    return {agent["id"]: labels.get(turns.get(agent["id"]), "waiting") for agent in sim["agents"]}
+    return {
+        agent["id"]: labels.get(turns.get(agent["id"]), "waiting") for agent in sim["agents"]
+    } | out
 
 
 def feed_lines(sim: dict, feed: list[dict], agent_id: str | None = None) -> list[tuple[str, str]]:
@@ -122,6 +127,12 @@ def state_lines(sim: dict) -> list[tuple[str, str]]:
         if isinstance(value, list):
             lines.append(("speech", f"{key}:"))
             lines += [("speech", f"   - {item}") for item in value]
+        elif isinstance(value, dict):
+            lines.append(("speech", f"{key}:"))
+            lines += [
+                ("speech", f"   {name}: {json.dumps(item, ensure_ascii=False)}")
+                for name, item in value.items()
+            ]
         else:
             text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
             lines.append(("speech", f"{key}: {text}"))

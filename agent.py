@@ -57,6 +57,10 @@ class Agent:
         return self.config["role"]
 
     @property
+    def eliminated(self) -> bool:
+        return "eliminated" in self.state  # the round in which it happened
+
+    @property
     def llm(self) -> LLMConfig:
         return LLMConfig(**self.config["llm"])
 
@@ -135,7 +139,11 @@ class Agent:
         self, scenario: dict, world_state: dict, agents: list["Agent"], round_number: int, step: int
     ) -> tuple[str, str, str]:
         """The system prompt, and what goes before and after the messages in the user prompt."""
-        others = [f"{a.id}: {a.name}, {a.role}" for a in agents if a.id != self.id]
+        others = [
+            f"{a.id}: {a.name}, {a.role}{' (eliminated)' if a.eliminated else ''}"
+            for a in agents if a.id != self.id
+        ]
+        limits = [_limit_text(rule) for rule in scenario.get("field_rules", [])]
         settings = scenario["settings"]
         system = "\n\n".join(
             [
@@ -148,6 +156,7 @@ class Agent:
                 _section("Initial conditions", scenario["initial_conditions"]),
                 _section("Shared objectives", scenario["objectives"]),
                 _section("Rules", scenario["rules"]),
+                *([_section("Limits on changing the world state", limits)] if limits else []),
                 _section("Others", others),
                 INSTRUCTIONS,
             ]
@@ -190,6 +199,26 @@ def _newest(lines: list[str], space: int) -> list[str]:
         start -= 1
         space -= len(lines[start]) + 1
     return lines[start:]
+
+
+def _limit_text(rule: dict) -> str:
+    """Describe one of the scenario's field_rules."""
+    def ops(names):
+        return ", ".join(names) or "nothing"
+
+    parts = []
+    if "owner_ops" in rule:
+        parts.append(f"that agent may only: {ops(rule['owner_ops'])}")
+    if "other_ops" in rule:
+        who = "others" if "{agent}" in rule["field"] else "everyone"
+        parts.append(f"{who} may only: {ops(rule['other_ops'])}")
+    parts += [
+        f"{label} {rule[key]}"
+        for key, label in (("min", "never below"), ("max", "never above"),
+                           ("max_change", "changes per action by at most"))
+        if key in rule
+    ]
+    return f"{rule['field'].replace('{agent}', '<agent id>')}: {'; '.join(parts)}"
 
 
 def _section(title: str, items: list[str]) -> str:

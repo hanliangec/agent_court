@@ -379,6 +379,15 @@ class Storage:
                 (_dump(state), simulation_id, agent_id),
             )
 
+    def eliminate(self, simulation_id: str, states: dict[str, dict], messages: list[dict]) -> None:
+        """Save the states of agents that are out, together with the announcements."""
+        with self._transaction() as db:
+            db.executemany(
+                "UPDATE agent_states SET state = ? WHERE simulation_id = ? AND agent_id = ?",
+                [(_dump(state), simulation_id, agent_id) for agent_id, state in states.items()],
+            )
+            self._insert_messages(db, simulation_id, None, messages)
+
     def save_checkpoint(self, simulation_id: str, round_number: int, state: dict) -> None:
         """Mark a round as finished."""
         with self._transaction() as db:

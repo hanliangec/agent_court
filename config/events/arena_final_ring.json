@@ -1,0 +1,6 @@
+{
+  "name": "The arena closes",
+  "type": "hazard",
+  "description": "Force fields close off the forest, the lake and the ruins for good. All tributes are driven into the meadow and must set their location to meadow. The final fight has begun: from the next round on, every tribute who does not attack anyone in a round lowers their own health by 20.",
+  "severity": "critical"
+}
