@@ -78,7 +78,7 @@ def feed_lines(sim: dict, feed: list[dict], agent_id: str | None = None) -> list
 
     for item in feed:
         sender, to = item["sender_id"], item["recipients"]
-        private_to_agent = sender and to != "all" and agent_id in to
+        private_to_agent = to != "all" and agent_id in to
         if agent_id and item["agent_id"] != agent_id and not private_to_agent:
             continue
         if sender and to == "all":

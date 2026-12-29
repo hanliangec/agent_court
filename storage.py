@@ -324,13 +324,18 @@ class Storage:
             )
 
     def start_round(
-        self, simulation_id: str, round_number: int, event_ids: list[str], messages: list[dict]
+        self, simulation_id: str, round_number: int, event_ids: list[str], messages: list[dict],
+        world_state: dict,
     ) -> None:
-        """Advance to a round and trigger its events."""
+        """Advance to a round, apply its effects and trigger its events."""
         with self._transaction() as db:
             db.execute(
                 "UPDATE simulations SET current_round = ?, updated_at = ? WHERE id = ?",
                 (round_number, _now(), simulation_id),
+            )
+            db.execute(
+                "UPDATE world_states SET state = ? WHERE simulation_id = ?",
+                (_dump(world_state), simulation_id),
             )
             db.executemany(
                 """UPDATE events SET status = 'TRIGGERED', triggered_round = ?

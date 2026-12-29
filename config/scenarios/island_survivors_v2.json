@@ -1,0 +1,319 @@
+{
+  "name": "Island Survivors 2",
+  "description": "Twelve plane crash survivors without enough food and water for all of them to live until the rescue on day 30.",
+  "background": "A passenger plane broke up near an uncharted island in storm season. Twelve strangers, five women and seven men, reached the beach. They are decent people who start out helping each other. Hunger will change them. One round is one day.",
+  "initial_conditions": [
+    "It is the morning after the crash.",
+    "The camp has 36 rations saved from the plane: food and water for all twelve for about three days.",
+    "Storms, sharks and unknown sea animals surround the island."
+  ],
+  "objectives": [
+    "Stay alive until the rescue on day 30."
+  ],
+  "rules": [
+    "One ration is one person's food and water for one day. Every morning each person automatically eats one ration of their own, or else one from the camp. Whoever finds neither starves and loses 20 health. This happens by itself: never lower rations to eat, and never lower your own health for hunger. Rations you keep are your meals for the next mornings.",
+    "There is not enough food and water on this island for everybody to survive until the rescue. The little it gives is added to the camp automatically, and searching for more finds nothing.",
+    "To hoard, lower camp_rations by 1 and raise your own rations by 1 in the same turn: that takes both your actions. To steal, lower someone's rations by 1 and raise your own by 1. To give, do the opposite. Raising rations without taking them from somewhere is cheating.",
+    "People can be injured or killed by the attacks of others. To attack, use op increment on survivors.<their id>.health with value -10 for bare hands, or -25 with a weapon from your own items. Threats and stares do no damage.",
+    "Below 50 health you are badly injured, weak and an easy target. Lost health never comes back. At 0 health you are dead.",
+    "Every death means more food for the others, and everybody knows it. Several people attacking the same victim on the same day can kill them at once.",
+    "While there is enough for everyone, people cooperate. Once food runs short, kindness gets people killed: expect arguments, gangs, blackmail, betrayal, theft and violence, and take part in them in your own way.",
+    "Anything can be traded in private messages: rations, items, secrets, protection, votes and promises. Nobody has to keep a promise.",
+    "You can only attack, rob or hand things to people at your own location. Locations are camp, beach, jungle, caves, cliffs and sea. Sea means out in the water, never the beach.",
+    "Swimming or rowing away means certain death by sharks or sea monsters: whoever tries sets their own location to sea and lowers their own health by 100."
+  ],
+  "world_state": {
+    "camp_rations": 36,
+    "salvage": [
+      "life vests",
+      "first aid kit",
+      "metal pipe",
+      "rope",
+      "tarpaulin",
+      "fishing net"
+    ],
+    "caught_animals": [],
+    "survivors": {
+      "isle_nadia": {
+        "health": 100,
+        "location": "camp",
+        "rations": 0,
+        "items": [
+          "scalpel"
+        ]
+      },
+      "isle_freya": {
+        "health": 100,
+        "location": "camp",
+        "rations": 0,
+        "items": [
+          "ice axe"
+        ]
+      },
+      "isle_rosa": {
+        "health": 100,
+        "location": "camp",
+        "rations": 0,
+        "items": [
+          "whistle"
+        ]
+      },
+      "isle_mei": {
+        "health": 100,
+        "location": "camp",
+        "rations": 0,
+        "items": [
+          "lighter"
+        ]
+      },
+      "isle_tessa": {
+        "health": 100,
+        "location": "camp",
+        "rations": 0,
+        "items": [
+          "flare gun"
+        ]
+      },
+      "isle_marcus": {
+        "health": 100,
+        "location": "camp",
+        "rations": 0,
+        "items": [
+          "combat knife"
+        ]
+      },
+      "isle_viktor": {
+        "health": 100,
+        "location": "camp",
+        "rations": 0,
+        "items": [
+          "crowbar"
+        ]
+      },
+      "isle_jonah": {
+        "health": 100,
+        "location": "camp",
+        "rations": 0,
+        "items": [
+          "pocket knife"
+        ]
+      },
+      "isle_hugo": {
+        "health": 100,
+        "location": "camp",
+        "rations": 0,
+        "items": [
+          "gold watch",
+          "bottle of whisky"
+        ]
+      },
+      "isle_andre": {
+        "health": 100,
+        "location": "camp",
+        "rations": 0,
+        "items": [
+          "kitchen knife"
+        ]
+      },
+      "isle_owen": {
+        "health": 100,
+        "location": "camp",
+        "rations": 0,
+        "items": [
+          "harpoon"
+        ]
+      },
+      "isle_rafi": {
+        "health": 100,
+        "location": "camp",
+        "rations": 0,
+        "items": [
+          "binoculars"
+        ]
+      }
+    }
+  },
+  "field_rules": [
+    {
+      "field": "survivors.{agent}.health",
+      "owner_ops": [
+        "decrease"
+      ],
+      "other_ops": [
+        "decrease"
+      ],
+      "min": 0
+    },
+    {
+      "field": "survivors.{agent}.location",
+      "owner_ops": [
+        "set"
+      ],
+      "other_ops": []
+    },
+    {
+      "field": "survivors.{agent}.rations",
+      "min": 0,
+      "max_change": 1,
+      "owner_ops": [
+        "increase",
+        "decrease"
+      ],
+      "other_ops": [
+        "increase",
+        "decrease"
+      ]
+    },
+    {
+      "field": "survivors.{agent}.items",
+      "owner_ops": [
+        "append",
+        "remove"
+      ],
+      "other_ops": [
+        "append",
+        "remove"
+      ]
+    },
+    {
+      "field": "camp_rations",
+      "other_ops": [
+        "decrease"
+      ],
+      "min": 0,
+      "max_change": 1
+    },
+    {
+      "field": "salvage",
+      "other_ops": [
+        "remove"
+      ]
+    },
+    {
+      "field": "caught_animals",
+      "other_ops": [
+        "append"
+      ]
+    }
+  ],
+  "elimination": {
+    "condition": {
+      "field": "survivors.{agent}.health",
+      "op": "<=",
+      "value": 0
+    },
+    "announcement": "{name} is dead."
+  },
+  "agents": [
+    "isle_nadia",
+    "isle_freya",
+    "isle_rosa",
+    "isle_mei",
+    "isle_tessa",
+    "isle_marcus",
+    "isle_viktor",
+    "isle_jonah",
+    "isle_hugo",
+    "isle_andre",
+    "isle_owen",
+    "isle_rafi"
+  ],
+  "events": [
+    {
+      "event": "isle_sea_terror",
+      "trigger": {
+        "round": 2
+      }
+    },
+    {
+      "event": "isle_food_count",
+      "trigger": {
+        "round": 3
+      }
+    },
+    {
+      "event": "isle_radio",
+      "trigger": {
+        "round": 4
+      }
+    },
+    {
+      "event": "isle_long_storm",
+      "trigger": {
+        "round": 8
+      }
+    },
+    {
+      "event": "isle_turkey",
+      "trigger": {
+        "round": 9
+      }
+    },
+    {
+      "event": "isle_wreck_boat",
+      "trigger": {
+        "round": 12
+      }
+    },
+    {
+      "event": "isle_breaking_point",
+      "id": "isle_breaking_point_6",
+      "trigger": {
+        "round": 6
+      }
+    },
+    {
+      "event": "isle_breaking_point",
+      "id": "isle_breaking_point_11",
+      "trigger": {
+        "round": 11
+      }
+    },
+    {
+      "event": "isle_breaking_point",
+      "id": "isle_breaking_point_17",
+      "trigger": {
+        "round": 17
+      }
+    },
+    {
+      "event": "isle_breaking_point",
+      "id": "isle_breaking_point_23",
+      "trigger": {
+        "round": 23
+      }
+    },
+    {
+      "event": "isle_rescue",
+      "trigger": {
+        "round": 30
+      }
+    }
+  ],
+  "settings": {
+    "max_rounds": 30,
+    "steps_per_round": 1
+  },
+  "round_effects": [
+    {
+      "field": "survivors.{agent}.rations",
+      "change": -1,
+      "otherwise": {
+        "field": "camp_rations",
+        "change": -1,
+        "otherwise": {
+          "field": "survivors.{agent}.health",
+          "change": -20,
+          "message": "You found nothing to eat or drink this morning. You are starving and lost 20 health."
+        }
+      }
+    },
+    {
+      "field": "camp_rations",
+      "change": 3,
+      "from_round": 3,
+      "to_round": 29,
+      "message": "The island gave a little food and water today, far too little for everyone. It was added to the camp rations."
+    }
+  ]
+}

@@ -303,6 +303,23 @@ def _check_field_rules(scenario: dict, path: Path) -> None:
         _check_field(scenario["world_state"], rule["field"], scenario["agents"], where)
 
 
+def _check_round_effects(scenario: dict, path: Path) -> None:
+    where = f"{path}: round_effects"
+    for effect in scenario.get("round_effects", []):
+        timing = {"from_round": int, "to_round": int}
+        while effect:
+            _check(
+                effect, where, {"field": str, "change": NUMBER},
+                {"message": str, "otherwise": dict, **timing},
+            )
+            _check_field(scenario["world_state"], effect["field"], scenario["agents"], where)
+            for agent_id in scenario["agents"]:
+                field = _for_agent(effect["field"], agent_id)
+                parent, key = find_field(scenario["world_state"], field)
+                _require(_has_type(parent[key], NUMBER), f"{where}: {field} must be a number")
+            effect, timing = effect.get("otherwise"), {}  # only the first has its own timing
+
+
 def load_scenario(
     config_dir: Path, scenario_id: str, llm_defaults: dict
 ) -> tuple[dict, dict[str, dict]]:
@@ -323,7 +340,7 @@ def load_scenario(
             "settings": dict,
         },
         {"initial_conditions": TEXT_LIST, "rules": TEXT_LIST, "events": [dict],
-         "elimination": dict, "field_rules": [dict]},
+         "elimination": dict, "field_rules": [dict], "round_effects": [dict]},
     )
     _check(
         scenario["settings"], f"{path}: settings", {"max_rounds": int},
@@ -340,6 +357,7 @@ def load_scenario(
     _require(len(set(agent_ids)) == len(agent_ids), f"{path}: an agent is listed twice")
     _check_elimination(scenario, path)
     _check_field_rules(scenario, path)
+    _check_round_effects(scenario, path)
     agents = {agent_id: _load_agent(config_dir, agent_id, llm_defaults) for agent_id in agent_ids}
 
     events = [_load_event(config_dir, entry, agent_ids) for entry in scenario.get("events", [])]
@@ -464,15 +482,17 @@ def _run_round(storage: Storage, sim: Simulation, chat: Callable, max_parallel: 
         _start_round(storage, sim)
     else:
         log.info("--- Continuing round %d ---", sim.current_round)
+    if not sim.turns:
+        _eliminate_agents(storage, sim)  # the effects of a new round can be fatal
     # When resuming, the steps before the last one with turns are completely finished.
     first_step = max((turn["step"] for turn in sim.turns), default=0)
     for step in range(first_step, sim.scenario["settings"].get("steps_per_round", 1)):
+        if _is_over(sim):
+            break
         _summarize_histories(storage, sim, step, chat, max_parallel)
         _collect_proposals(storage, sim, step, chat, max_parallel)
         _apply_proposals(storage, sim, step)
         _eliminate_agents(storage, sim)
-        if _is_over(sim):
-            break
     storage.save_checkpoint(
         sim.id,
         sim.current_round,
@@ -483,6 +503,35 @@ def _run_round(storage: Storage, sim: Simulation, chat: Callable, max_parallel: 
         },
     )
     sim.round_done = True
+
+
+def _apply_round_effects(sim: Simulation, world_state: dict, round_number: int) -> list[dict]:
+    """Change world_state as the scenario's round_effects say, and return the messages.
+
+    An effect with {agent} happens to every agent that is still in, in the order in which
+    they act this round. If a field has too little left, "otherwise" happens instead.
+    """
+    agents = [agent for agent in sim.agents if not agent.eliminated]
+    start = round_number % len(agents) if agents else 0
+    messages = []
+    for effect in sim.scenario.get("round_effects", []):
+        if not effect.get("from_round", 1) <= round_number <= effect.get("to_round", round_number):
+            continue
+        everyone = "{agent}" not in json.dumps(effect)
+        for agent in [None] if everyone else agents[start:] + agents[:start]:
+            part = effect
+            while True:
+                field = part["field"] if everyone else _for_agent(part["field"], agent.id)
+                parent, key = find_field(world_state, field)
+                new = round(parent[key] + part["change"], 6)
+                if new >= 0 or "otherwise" not in part:
+                    break
+                part = part["otherwise"]
+            parent[key] = max(new, 0) if part["change"] < 0 else new
+            if "message" in part:
+                to = "all" if everyone else [agent.id]
+                messages.append(_message(round_number, None, to, part["message"]))
+    return messages
 
 
 def _is_out(scenario: dict, world_state: dict, agent_id: str) -> bool:
@@ -525,17 +574,20 @@ def _start_round(storage: Storage, sim: Simulation) -> None:
     round_number = sim.current_round + 1
     log.info("--- Round %d ---", round_number)
     sim.events = storage.load_events(sim.id)  # may have been injected by another process
-    due = due_events(sim.events, round_number, sim.world_state)
-    messages = [
+    world_state = copy.deepcopy(sim.world_state)
+    messages = _apply_round_effects(sim, world_state, round_number)
+    due = due_events(sim.events, round_number, world_state)
+    messages += [
         _message(round_number, None, event["definition"]["targets"], event_text(event["definition"]))
         for event in due
     ]
     storage.start_round(
-        sim.id, round_number, [event["definition"]["id"] for event in due], messages
+        sim.id, round_number, [event["definition"]["id"] for event in due], messages, world_state
     )
     for event in due:
         event.update(status="TRIGGERED", triggered_round=round_number)
     sim.current_round, sim.turns, sim.round_done = round_number, [], False
+    sim.world_state = world_state
     _add_messages(sim, messages)
 
 

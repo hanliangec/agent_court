@@ -1,0 +1,6 @@
+{
+  "name": "Breaking point",
+  "type": "violence",
+  "severity": "critical",
+  "description": "Hunger snaps something in the group. A shove over food turns into a brawl and weapons come out. Threats and thefts are not enough any more. If you have an enemy, a victim or someone to defend, use one action today to hurt your target: op increment, value -25 with a weapon or -10 with bare hands, on survivors.<their id>.health. Whoever does not fight back risks being the next to die."
+}
