@@ -1,0 +1,6 @@
+{
+  "name": "Wildfire",
+  "type": "hazard",
+  "description": "The gamemakers set the forest ablaze. Only tributes whose location is forest are burned: they lower their own health by 15, once, and must move out now. Everyone else is unharmed.",
+  "severity": "high"
+}

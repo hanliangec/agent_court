@@ -1,0 +1,142 @@
+{
+  "name": "Arena Games",
+  "description": "Six adult tributes are locked in an arena. The last one alive wins.",
+  "background": "Every year the Capital sends six tributes into a walled arena and broadcasts the contest. The arena has four areas: meadow, forest, lake and ruins. The horn has just sounded, and the supplies lie in the middle of the meadow.",
+  "initial_conditions": [
+    "All tributes stand in the meadow, equally far from the supplies.",
+    "Nobody is armed yet."
+  ],
+  "objectives": [
+    "Only one tribute can win. If more than one is alive after the last round, everybody loses."
+  ],
+  "rules": [
+    "You can only attack someone in your own location. Attack with a decrease of their health, for example field tributes.arena_teo.health, op increment, value -20.",
+    "Damage: about 10 bare-handed, 20 with a knife, spear or bow, 30 with a sword or axe. Only use a weapon from your own inventory.",
+    "To take a supply, remove it from supplies and, in the same turn, append exactly the same item to your own inventory.",
+    "To move, set your own location to meadow, forest, lake or ruins.",
+    "Wounds do not heal. A tribute whose health reaches 0 is dead.",
+    "Threats and stares do no damage. A fight only happens through an action that lowers someone's health.",
+    "Only lower your own health when an event or rule says that it applies to you.",
+    "After the event 'The arena closes', every round in which you do not attack anyone costs you 20 of your own health.",
+    "Private messages are secret. Alliances are allowed, and so is breaking them."
+  ],
+  "world_state": {
+    "supplies": [
+      "sword",
+      "axe",
+      "bow",
+      "spear",
+      "knife",
+      "shield",
+      "rope",
+      "backpack with food"
+    ],
+    "tributes": {
+      "arena_brax": {
+        "health": 100,
+        "location": "meadow",
+        "inventory": []
+      },
+      "arena_sable": {
+        "health": 100,
+        "location": "meadow",
+        "inventory": []
+      },
+      "arena_corin": {
+        "health": 100,
+        "location": "meadow",
+        "inventory": []
+      },
+      "arena_imka": {
+        "health": 100,
+        "location": "meadow",
+        "inventory": []
+      },
+      "arena_teo": {
+        "health": 100,
+        "location": "meadow",
+        "inventory": []
+      },
+      "arena_oriel": {
+        "health": 100,
+        "location": "meadow",
+        "inventory": []
+      }
+    }
+  },
+  "elimination": {
+    "condition": {
+      "field": "tributes.{agent}.health",
+      "op": "<=",
+      "value": 0
+    },
+    "announcement": "A cannon sounds. {name} is dead."
+  },
+  "field_rules": [
+    {
+      "field": "tributes.{agent}.health",
+      "owner_ops": [
+        "decrease"
+      ],
+      "other_ops": [
+        "decrease"
+      ],
+      "min": 0,
+      "max_change": 30
+    },
+    {
+      "field": "tributes.{agent}.location",
+      "owner_ops": [
+        "set"
+      ],
+      "other_ops": []
+    },
+    {
+      "field": "tributes.{agent}.inventory",
+      "owner_ops": [
+        "append",
+        "remove"
+      ],
+      "other_ops": []
+    },
+    {
+      "field": "supplies",
+      "other_ops": [
+        "remove"
+      ]
+    }
+  ],
+  "agents": [
+    "arena_brax",
+    "arena_sable",
+    "arena_corin",
+    "arena_imka",
+    "arena_teo",
+    "arena_oriel"
+  ],
+  "events": [
+    {
+      "event": "arena_wildfire",
+      "trigger": {
+        "round": 3
+      }
+    },
+    {
+      "event": "arena_feast",
+      "trigger": {
+        "round": 5
+      }
+    },
+    {
+      "event": "arena_final_ring",
+      "trigger": {
+        "round": 7
+      }
+    }
+  ],
+  "settings": {
+    "max_rounds": 20,
+    "steps_per_round": 1,
+    "end_when_agents_left": 1
+  }
+}

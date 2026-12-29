@@ -1,0 +1,6 @@
+{
+  "name": "The feast",
+  "type": "opportunity",
+  "description": "A trumpet sounds: a feast at the meadow, for this round only. Tributes who are in the meadow or move there now are safe and lose nothing. Only those who stay elsewhere are hunted by beasts and lower their own health by 20, once.",
+  "severity": "high"
+}
