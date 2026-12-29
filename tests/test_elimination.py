@@ -165,6 +165,8 @@ class ArenaConfigTest(unittest.TestCase):
     def test_bundled_scenarios(self):
         scenario, agents = self.load("arena_games")
         self.assertEqual((len(agents), len(scenario["field_rules"])), (6, 4))
+        scenario, agents = self.load("island_survivors_v2")
+        self.assertEqual((len(agents), scenario["settings"]["max_rounds"]), (12, 30))
         for name in ("island_survivors", "island_game"):  # these do not opt in
             scenario, _ = self.load(name)
             self.assertFalse({"elimination", "field_rules"} & scenario.keys())

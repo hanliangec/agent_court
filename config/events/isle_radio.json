@@ -1,0 +1,6 @@
+{
+  "name": "A voice on the radio",
+  "type": "discovery",
+  "description": "The broken radio works for a few seconds: \"...storm season... no ship can reach you before day 30...\" Then it is dead for good.",
+  "severity": "high"
+}

@@ -1,0 +1,6 @@
+{
+  "name": "A turkey on the beach",
+  "type": "opportunity",
+  "severity": "high",
+  "description": "A fat wild turkey struts along the beach: meat for 4 rations. Only the fastest person can catch it. To try, use both your actions now: first set your own location to beach, then op append, value turkey, on caught_animals. If that is rejected, somebody else was faster and you get nothing. Everyone sees who caught it. Cooking takes until tomorrow, so nobody can raise any rations for it today. From tomorrow on, only the catcher can turn it into rations: 4 in total, 1 per action, with op increment, value 1, on survivors.<your id>.rations to keep it or on survivors.<their id>.rations to share or trade it. If you are not the catcher, you have no turkey meat to take or to hand out, even if you helped or were promised some: raising rations for it is cheating. You can only bargain with the catcher, or rob rations that the catcher already holds."
+}
