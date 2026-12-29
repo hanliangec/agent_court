@@ -22,10 +22,24 @@ for nested fields. "op" is one of:
   set (replace a value with one of the same type), increment (add a number, negative to use \
 something up), append (add an item to a list), remove (take an item out of a list).
   Only claim results one person could realistically achieve in this step.
-- "notes": your private memory, replacing your previous notes. Older messages disappear from \
-view, so keep what matters.
+- "notes": your private memory, replacing your previous notes. Older messages get summarized, \
+so keep the exact details that matter.
 Everyone acts at the same moment. You see what the others do now in the next step.
 Stay in character. Be brief, respond to what others said, and do not repeat what was already said."""
+
+SUMMARY_INSTRUCTIONS = """\
+Your memory of older events is being condensed. Merge the previous summary and the older messages \
+into one new summary, written from your point of view. It replaces both, so anything you leave out \
+is forgotten.
+Keep: decisions and agreements, promises, who did what, discoveries, conflicts and how people \
+relate to each other, open questions and unfinished plans. Give round numbers for important events. \
+Say when something was told in private, and to whom.
+Leave out: small talk, repetition, and details that no longer matter. Do not invent anything.
+Reply with JSON containing "summary": plain text of at most {words} words."""
+
+SUMMARY_SCHEMA = {
+    "type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"]
+}
 
 
 @dataclass
@@ -46,17 +60,86 @@ class Agent:
     def llm(self) -> LLMConfig:
         return LLMConfig(**self.config["llm"])
 
+    @property
+    def _prompt_space(self) -> int:
+        """Characters that fit in a prompt, leaving room for the reply."""
+        return (self.llm.num_ctx - self.llm.max_tokens) * CHARS_PER_TOKEN
+
+    @property
+    def _identity(self) -> str:
+        return (
+            f"You are {self.name}, {self.role}. Your agent id is {self.id}.\n"
+            f"Personality: {self.config['personality']}"
+        )
+
     def build_prompt(
         self, scenario: dict, world_state: dict, agents: list["Agent"], history: list[dict],
         round_number: int, step: int,
     ) -> list[dict]:
-        names = {agent.id: agent.name for agent in agents}
+        system, earlier, current = fixed = self._fixed_parts(
+            scenario, world_state, agents, round_number, step
+        )
+        space = self._prompt_space - sum(map(len, fixed))
+        lines = [line for _, line in self._recent_lines(agents, history)]
+        # Normally everything fits. If summarizing failed, the oldest lines are left out.
+        title = "What happened since then" if earlier else "What happened so far"
+        seen = "\n".join(_newest(lines, space)) or "(nothing yet)"
+        return [
+            {"role": "system", "content": system},
+            {"role": "user", "content": f"{earlier}{title}:\n{seen}\n\n{current}"},
+        ]
+
+    def lines_to_summarize(
+        self, scenario: dict, world_state: dict, agents: list["Agent"], history: list[dict],
+        round_number: int, step: int,
+    ) -> list[tuple[int, str]]:
+        """Return the oldest messages if the history no longer fits in the prompt, else nothing.
+
+        Leaves the newest half of the space as it is, so this is not needed again right away.
+        Each line comes with its position in the history, counting from 1.
+        """
+        fixed = self._fixed_parts(scenario, world_state, agents, round_number, step)
+        space = self._prompt_space - sum(map(len, fixed))
+        numbered = self._recent_lines(agents, history)
+        lines = [line for _, line in numbered]
+        if space <= 0 or len(_newest(lines, space)) == len(lines):
+            return []
+        return numbered[: len(lines) - len(_newest(lines, space // 2))]
+
+    def summary_prompt(self, summary: str, lines: list[str]) -> tuple[list[dict], int]:
+        """Ask to merge the oldest lines into the summary. Also return how many lines fitted."""
+        words = max(self.llm.max_tokens // 4, 20)  # well below max_tokens, or the JSON is cut off
+        system = "\n\n".join(
+            [
+                self._identity,
+                _section("Your own goals", self.config["goals"]),
+                SUMMARY_INSTRUCTIONS.format(words=words),
+            ]
+        )
+        start = f"Previous summary:\n{summary or '(none)'}\n\nOlder messages:\n"
+        space = max(self._prompt_space - len(system) - len(start), 0)
+        count, used = 0, 0
+        for line in lines:
+            used += len(line) + 1
+            if used > space:
+                break
+            count += 1
+        count = max(count, 1)  # always make progress, even if one line has to be cut
+        older = "\n".join(lines[:count])[:space]
+        return [
+            {"role": "system", "content": system},
+            {"role": "user", "content": start + older},
+        ], count
+
+    def _fixed_parts(
+        self, scenario: dict, world_state: dict, agents: list["Agent"], round_number: int, step: int
+    ) -> tuple[str, str, str]:
+        """The system prompt, and what goes before and after the messages in the user prompt."""
         others = [f"{a.id}: {a.name}, {a.role}" for a in agents if a.id != self.id]
         settings = scenario["settings"]
         system = "\n\n".join(
             [
-                f"You are {self.name}, {self.role}. Your agent id is {self.id}.\n"
-                f"Personality: {self.config['personality']}",
+                self._identity,
                 _section("Expertise", self.config["expertise"]),
                 _section("What you know", self.config["knowledge"]),
                 _section("Your own goals", self.config["goals"]),
@@ -75,22 +158,19 @@ class Agent:
             f"Round {round_number} of {settings['max_rounds']}, "
             f"step {step + 1} of {settings.get('steps_per_round', 1)}. What do you do?"
         )
-        tokens = self.llm.num_ctx - self.llm.max_tokens
-        budget = tokens * CHARS_PER_TOKEN - len(system) - len(current)
-        lines = []
-        for message in reversed(history):  # newest first, until the space runs out
-            line = self._history_line(message, names)
-            if line is None:
-                continue
-            budget -= len(line) + 1
-            if budget < 0:
-                break
-            lines.append(line)
-        seen = "\n".join(reversed(lines)) or "(nothing yet)"
-        return [
-            {"role": "system", "content": system},
-            {"role": "user", "content": f"What happened so far:\n{seen}\n\n{current}"},
+        summary = self.state.get("summary")
+        earlier = f"Summary of older events:\n{summary}\n\n" if summary else ""
+        return system, earlier, current
+
+    def _recent_lines(self, agents: list["Agent"], history: list[dict]) -> list[tuple[int, str]]:
+        """What this agent saw since its summary, with positions in the history from 1."""
+        names = {agent.id: agent.name for agent in agents}
+        done = self.state.get("summarized", 0)
+        lines = [
+            (position, self._history_line(message, names))
+            for position, message in enumerate(history[done:], done + 1)
         ]
+        return [(position, line) for position, line in lines if line is not None]
 
     def _history_line(self, message: dict, names: dict[str, str]) -> str | None:
         """Format a message, or return None if this agent may not see it."""
@@ -101,6 +181,15 @@ class Agent:
         if sender and recipients != "all":
             who += f" (private to {', '.join(names[r] for r in recipients)})"
         return f"[round {message['round']}] {who}: {message['content']}"
+
+
+def _newest(lines: list[str], space: int) -> list[str]:
+    """The last lines that fit in this many characters."""
+    start = len(lines)
+    while start > 0 and len(lines[start - 1]) + 1 <= space:
+        start -= 1
+        space -= len(lines[start]) + 1
+    return lines[start:]
 
 
 def _section(title: str, items: list[str]) -> str:
@@ -133,6 +222,17 @@ def reply_schema(agent_ids: list[str]) -> dict:
 
 def _reject_constant(name: str):
     raise ValueError(f"{name} is not allowed")
+
+
+def parse_summary(text: str) -> str:
+    """Raises ValueError if the summary is unusable."""
+    if not text.strip():
+        raise ValueError("empty reply (max_tokens may be too low, especially with think on)")
+    reply = json.loads(text)
+    summary = reply.get("summary") if isinstance(reply, dict) else None
+    if not isinstance(summary, str) or not summary.strip():
+        raise ValueError("reply needs a summary")
+    return summary.strip()
 
 
 def parse_reply(text: str, sender_id: str, agent_ids: list[str]) -> dict:

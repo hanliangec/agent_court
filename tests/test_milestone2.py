@@ -6,10 +6,11 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import httpx
 
-from agent import parse_reply
+from agent import SUMMARY_SCHEMA, parse_reply, parse_summary
 from llm import LLMClient, LLMConfig, LLMError
 from simulator import ConfigError, apply_action, inject_event, load_simulation, run_simulation
 from storage import Storage, StorageError
@@ -46,13 +47,16 @@ class FakeLLM:
         return sorted(agent_id for agent_id, _ in self.calls)
 
 
-class RunTest(unittest.TestCase):
+class SimulationCase(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir)
         self.storages = []
         self.addCleanup(lambda: [storage.close() for storage in self.storages])
         self.storage = self.open()
+        pause = mock.patch("simulator.time.sleep")  # do not wait between rounds
+        pause.start()
+        self.addCleanup(pause.stop)
 
     def open(self):
         self.storages.append(Storage(self.dir / "test.db"))
@@ -62,19 +66,21 @@ class RunTest(unittest.TestCase):
         self.storage.close()
         self.storage = self.open()
 
-    def create(self, events=(), rounds=2, steps=1, world=None):
+    def create(self, events=(), rounds=2, steps=1, world=None, llm=LLM):
         scenario = {
             "name": "S", "description": "D", "background": "B", "initial_conditions": [],
             "objectives": [], "rules": [], "world_state": world or {"cash": 5},
             "events": list(events), "settings": {"max_rounds": rounds, "steps_per_round": steps},
         }
         agent = {"role": "r", "personality": "p", "expertise": [], "knowledge": [], "goals": [],
-                 "instructions": [], "llm": LLM}
+                 "instructions": [], "llm": llm}
         self.storage.create_simulation("sim", scenario, {i: {**agent, "name": i} for i in IDS})
 
     def run_sim(self, llm, **options):
         return run_simulation(self.storage, "sim", llm, **options)
 
+
+class RunTest(SimulationCase):
     def test_runs_to_completion_and_saves_everything(self):
         self.create(steps=2)
         llm = FakeLLM(lambda agent_id, prompt: reply(f"from {agent_id}"))
@@ -249,6 +255,97 @@ class RunTest(unittest.TestCase):
         self.assertLessEqual(sum(len(m["content"]) for m in prompt), 16384 * 3)
         self.assertIn("#99 ", prompt[1]["content"])
         self.assertNotIn("#0 ", prompt[1]["content"])
+
+
+class SummaryTest(SimulationCase):
+    SMALL = {**LLM, "num_ctx": 1500}  # room for about 4200 characters
+
+    def run_long(self, summarize=None, rounds=12, **options):
+        """Everyone says 300 characters each round; ann whispers to bob."""
+        self.summary_prompts, self.prompts = [], []
+
+        def chat(config, prompt, schema):
+            agent_id = prompt[0]["content"].split("agent id is ")[1].split(".")[0]
+            size = sum(len(m["content"]) for m in prompt)
+            self.assertLessEqual(size, (1500 - 100) * 3 + 50)  # 50: titles
+            if schema is SUMMARY_SCHEMA:
+                self.summary_prompts.append((agent_id, prompt[1]["content"]))
+                return summarize(agent_id) if summarize else json.dumps({"summary": f"SUM-{agent_id}"})
+            self.prompts.append((agent_id, prompt[1]["content"]))
+            return reply(f"from-{agent_id} " + "x" * 300, to=["bob"] if agent_id == "ann" else ["all"])
+
+        self.create(rounds=rounds, llm=self.SMALL)
+        return self.run_sim(chat, **options)
+
+    def test_old_messages_are_summarized(self):
+        sim = self.run_long()
+        self.assertEqual(sim.status, "COMPLETED")
+        self.assertEqual(len(sim.messages), 36)  # nothing is deleted
+        for agent in sim.agents:
+            self.assertEqual(agent.state["summary"], f"SUM-{agent.id}")
+            self.assertEqual(agent.state["notes"], "n")
+            last = [p for a, p in self.prompts if a == agent.id][-1]
+            self.assertIn(f"SUM-{agent.id}", last)
+            self.assertIn("[round 11]", last)
+            self.assertNotIn("[round 1]", last)
+            mine = [p for a, p in self.summary_prompts if a == agent.id]
+            self.assertIn("(none)", mine[0])
+            self.assertTrue(all(f"SUM-{agent.id}" in p for p in mine[1:]))
+            # Every message is either summarized exactly once or still in the last prompt.
+            for number in range(1, 12):
+                line = f"[round {number}] bob"
+                self.assertEqual(sum(p.count(line) for p in [*mine, last]), 1, line)
+        # Not at every step: each time makes room for several rounds.
+        self.assertLess(len(self.summary_prompts), 3 * 5)
+        self.assertEqual(load_simulation(self.storage, "sim"), sim)
+
+    def test_private_messages_stay_out_of_other_summaries(self):
+        self.run_long()
+        self.assertEqual({a for a, p in self.summary_prompts if "from-ann" in p}, {"ann", "bob"})
+
+    def test_short_history_is_not_summarized(self):
+        self.run_long(rounds=2)
+        self.assertEqual(self.summary_prompts, [])
+
+    def test_unusable_summary_does_not_stop_the_simulation(self):
+        sim = self.run_long(lambda agent_id: "{")
+        self.assertEqual(sim.status, "COMPLETED")
+        self.assertNotIn("summary", sim.agents[0].state)
+        self.assertIn("[round 11]", self.prompts[-1][1])
+
+    def test_resuming_a_long_simulation_without_summaries(self):
+        self.run_long(lambda agent_id: "", stop_after=11)
+        self.reopen()
+        self.summary_prompts, asked = [], []
+
+        def chat(config, prompt, schema):
+            self.assertLessEqual(sum(len(m["content"]) for m in prompt), (1500 - 100) * 3 + 50)
+            if schema is SUMMARY_SCHEMA:
+                asked.append(prompt[1]["content"])
+                return json.dumps({"summary": "S"})
+            return reply()
+
+        sim = self.run_sim(chat)
+        self.assertGreater(len(asked), 3)  # too long for one request per agent
+        for number in range(1, 8):  # nothing was skipped
+            self.assertEqual(sum(p.count(f"[round {number}] bob") for p in asked), 3)
+        self.assertEqual(sim.status, "COMPLETED")
+
+    def test_llm_failure_while_summarizing_can_be_resumed(self):
+        def down(agent_id):
+            raise LLMError("server down")
+
+        with self.assertRaisesRegex(LLMError, "server down"):
+            self.run_long(down)
+        self.assertEqual(load_simulation(self.storage, "sim").status, "FAILED")
+        self.reopen()
+        chat = FakeLLM(lambda a, p: json.dumps({"summary": "S", **json.loads(reply())}))
+        self.assertEqual(self.run_sim(chat).status, "COMPLETED")
+
+    def test_bad_summaries(self):
+        for text in ["", "{", "[]", "{}", '{"summary": " "}', '{"summary": 1}']:
+            with self.subTest(text), self.assertRaises(ValueError):
+                parse_summary(text)
 
 
 class ActionTest(unittest.TestCase):

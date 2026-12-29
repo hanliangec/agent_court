@@ -372,6 +372,13 @@ class Storage:
             )
             self._insert_messages(db, simulation_id, turn_id, messages)
 
+    def save_agent_state(self, simulation_id: str, agent_id: str, state: dict) -> None:
+        with self._transaction() as db:
+            db.execute(
+                "UPDATE agent_states SET state = ? WHERE simulation_id = ? AND agent_id = ?",
+                (_dump(state), simulation_id, agent_id),
+            )
+
     def save_checkpoint(self, simulation_id: str, round_number: int, state: dict) -> None:
         """Mark a round as finished."""
         with self._transaction() as db:

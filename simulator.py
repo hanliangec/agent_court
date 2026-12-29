@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
-from agent import Agent, parse_reply, reply_schema
+from agent import SUMMARY_SCHEMA, Agent, parse_reply, parse_summary, reply_schema
 from event_manager import (
     CONDITION_OPS,
     SEVERITIES,
@@ -386,6 +386,7 @@ def _run_round(storage: Storage, sim: Simulation, chat: Callable, max_parallel: 
     else:
         log.info("--- Continuing round %d ---", sim.current_round)
     for step in range(sim.scenario["settings"].get("steps_per_round", 1)):
+        _summarize_histories(storage, sim, step, chat, max_parallel)
         _collect_proposals(storage, sim, step, chat, max_parallel)
         _apply_proposals(storage, sim, step)
     storage.save_checkpoint(
@@ -416,6 +417,61 @@ def _start_round(storage: Storage, sim: Simulation) -> None:
         event.update(status="TRIGGERED", triggered_round=round_number)
     sim.current_round, sim.turns, sim.round_done = round_number, [], False
     _add_messages(sim, messages)
+
+
+def _summarize_histories(
+    storage: Storage, sim: Simulation, step: int, chat: Callable, max_parallel: int
+) -> None:
+    """Condense old messages, in parallel, for every agent whose prompt became too long.
+
+    Each agent has its own summary, because private messages must stay private. The
+    messages themselves stay in the database; only the prompts get shorter.
+    """
+    answered = {turn["agent_id"] for turn in sim.turns if turn["step"] == step}
+    with ThreadPoolExecutor(max_parallel) as pool:
+        futures = {}
+        for agent in sim.agents:
+            if agent.id in answered:
+                continue
+            lines = agent.lines_to_summarize(
+                sim.scenario, sim.world_state, sim.agents, sim.messages, sim.current_round, step
+            )
+            if lines:
+                futures[pool.submit(_summarize, agent, lines, chat)] = agent
+        try:
+            for future in as_completed(futures):
+                agent, changes = futures[future], future.result()
+                if changes:
+                    state = {**agent.state, **changes}
+                    storage.save_agent_state(sim.id, agent.id, state)
+                    agent.state = state
+                    log.info("Summarized older messages for %s", agent.name)
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+
+
+def _summarize(agent: Agent, lines: list[tuple[int, str]], chat: Callable) -> dict:
+    """Runs in a worker thread. Returns the changes to the agent's state.
+
+    Usually one request. More if the lines do not fit in one prompt, for example when
+    resuming a long simulation that has no summaries yet.
+    """
+    changes = {}
+    summary = agent.state.get("summary", "")
+    while lines:
+        prompt, count = agent.summary_prompt(summary, [line for _, line in lines])
+        for _ in range(REPLY_ATTEMPTS):
+            try:
+                summary = parse_summary(chat(agent.llm, prompt, SUMMARY_SCHEMA))
+                break
+            except ValueError as error:
+                log.warning("%s gave an unusable summary: %s", agent.name, error)
+        else:
+            break  # keep what worked; the next step tries the rest again
+        changes = {"summary": summary, "summarized": lines[count - 1][0]}
+        lines = lines[count:]
+    return changes
 
 
 def _collect_proposals(
